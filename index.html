@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Over 1.5 Random Pick</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#151f30;--line:#2a3850;--green:#18c75a;--muted:#9aa9bd}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#101c2d,#080e18);color:#f4f7fb;font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+main{max-width:520px;margin:auto;padding:22px 16px 36px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}
+.brand{font-weight:800;font-size:19px;letter-spacing:.2px}.tag{font-size:11px;color:#a8f4c1;background:#123b29;border:1px solid #1d7043;padding:5px 9px;border-radius:20px}
+h1{font-size:27px;line-height:1.12;margin:8px 0}.sub{color:var(--muted);margin:0 0 22px;font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 12px 32px #0005}
+.filters{display:flex;gap:8px;margin-bottom:16px}.filter{flex:1;border:1px solid var(--line);border-radius:10px;background:#101929;color:#cbd5e1;padding:10px 4px;font-weight:700}.filter.active{background:#123b29;border-color:#168b49;color:#7ff0a7}
+.pick{min-height:210px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:1px dashed #40516b;border-radius:14px;padding:20px;background:#101929}
+.league{font-size:12px;color:#8fa4bd;text-transform:uppercase;letter-spacing:1.5px;font-weight:800}
+.teams{font-size:27px;font-weight:850;margin:12px 0 4px;letter-spacing:.4px}
+.market{font-size:16px;color:#70e99b;font-weight:800}.odds{font-size:12px;color:var(--muted);margin-top:8px}
+.placeholder{font-size:15px;color:#a7b4c7;line-height:1.5}
+button.predict{width:100%;margin-top:16px;border:0;border-radius:13px;background:var(--green);color:#05200f;font-size:17px;font-weight:900;padding:16px;box-shadow:0 7px 18px #18c75a33}
+button.predict:active{transform:scale(.99)}.small{font-size:11px;color:var(--muted);text-align:center;margin:13px 4px 0;line-height:1.5}
+.history{margin-top:18px}.history h2{font-size:14px;margin:0 0 10px;color:#dbe5f2}
+.history-row{display:flex;justify-content:space-between;gap:10px;padding:10px 2px;border-top:1px solid var(--line);font-size:13px}.history-row span:last-child{color:#75e99c;font-weight:800;white-space:nowrap}
+.clear{background:none;border:0;color:#9eafc4;font-size:12px;padding:8px 0}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">⚽ OVER 1.5 PICKER</div><div class="tag">RANDOM PICK</div></header>
+<h1>One match. Over 1.5 goals.</h1>
+<p class="sub">Tap Predict to randomly select one fixture from the leagues shown.</p>
+<section class="panel">
+  <div class="filters" aria-label="League filter">
+    <button class="filter active" data-league="All">All</button>
+    <button class="filter" data-league="England">England</button>
+    <button class="filter" data-league="Spain">Spain</button>
+    <button class="filter" data-league="Germany">Germany</button>
+  </div>
+  <div class="pick" id="pick">
+    <div class="placeholder">Your next random selection<br>will appear here.</div>
+  </div>
+  <button class="predict" id="predict">PREDICT</button>
+  <p class="small">Random selection only — not a researched forecast or guarantee. Fixtures are the ones entered from your screenshots; update the list when the match schedule changes.</p>
+  <div class="history">
+    <h2>Recent picks</h2>
+    <div id="history"><div class="placeholder" style="min-height:0;padding:12px">No picks yet.</div></div>
+    <button class="clear" id="clear">Clear history</button>
+  </div>
+</section>
+</main>
+<script>
+const fixtures = [
+  // England
+  ["England","NFO","BOU"],["England","BRE","TOT"],["England","MUN","EVE"],
+  ["England","IPS","LEE"],["England","AST","CRY"],["England","NEW","SUN"],
+  ["England","FUL","HUL"],["England","LIV","MCI"],["England","COV","CHE"],
+  ["England","ARS","BHA"],
+  // Spain
+  ["Spain","RAC","VCF"],["Spain","SEV","RBB"],["Spain","RCD","CEL"],
+  ["Spain","OSA","ELC"],["Spain","ATMA","ESP"],["Spain","BIL","VIL"],
+  ["Spain","LEV","RAY"],["Spain","FCB","DMA"],["Spain","MCF","RSO"],
+  ["Spain","GET","ALA"],
+  // Germany
+  ["Germany","PAI","FCI"],["Germany","HSV","VFB"],["Germany","LEV","BAY"],
+  ["Germany","TSG","MAI"],["Germany","SGE","SCF"],["Germany","SCH","KOF"],
+  ["Germany","STU","BMG"],["Germany","FCA","WOB"]
+];
+let selectedLeague="All";
+const pick=document.getElementById("pick");
+const historyEl=document.getElementById("history");
+let history=[];
+document.querySelectorAll(".filter").forEach(btn=>btn.addEventListener("click",()=>{
+  selectedLeague=btn.dataset.league;
+  document.querySelectorAll(".filter").forEach(b=>b.classList.toggle("active",b===btn));
+}));
+function draw(item){
+  pick.innerHTML=`<div class="league">${item[0]}</div><div class="teams">${item[1]} <span style="color:#8191a8;font-size:17px">vs</span> ${item[2]}</div><div class="market">OVER 1.5 GOALS</div><div class="odds">Selected randomly from ${selectedLeague==="All"?"England, Spain & Germany":selectedLeague}</div>`;
+}
+document.getElementById("predict").addEventListener("click",()=>{
+  const pool=fixtures.filter(f=>selectedLeague==="All"||f[0]===selectedLeague);
+  if(!pool.length)return;
+  const item=pool[Math.floor(Math.random()*pool.length)];
+  draw(item);
+  history.unshift(item);
+  history=history.slice(0,5);
+  renderHistory();
+});
+function renderHistory(){
+  historyEl.innerHTML=history.length?history.map(f=>`<div class="history-row"><span>${f[0]} · ${f[1]} vs ${f[2]}</span><span>Over 1.5</span></div>`).join(""):'<div class="placeholder" style="min-height:0;padding:12px">No picks yet.</div>';
+}
+document.getElementById("clear").addEventListener("click",()=>{history=[];renderHistory();});
+</script>
+<script>if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{});}</script>
+</body>
+</html>
