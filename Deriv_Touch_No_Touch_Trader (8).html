@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deriv · Random Even / Odd Trader</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#091321;color:#edf3ff;font:15px system-ui}
+main{max-width:900px;margin:auto;padding:18px}
+.card{background:#132137;border:1px solid #2b405e;border-radius:15px;padding:16px;margin:12px 0}
+.muted,small{color:#a0b1c8}.small{font-size:12px}.price{font-size:30px;font-weight:800}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:145px}
+input,select,button{width:100%;padding:12px;border-radius:9px;background:#1c304d;color:white;border:1px solid #405878;font:inherit}
+button{background:#2468c9;font-weight:bold;cursor:pointer}button:disabled{opacity:.55;cursor:wait}
+.secondary{background:#344761}.signal{font-size:30px;font-weight:900}
+.rise{color:#21c997}.fall{color:#ff6577}.skip{color:#f4bd50}
+.ind{padding:10px;background:#0d192b;border-radius:9px;margin:7px 0}
+.ind b{display:block}.buy{color:#21c997}.sell{color:#ff6577}.neutral{color:#f4bd50}
+.status-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#f4bd50;margin-right:6px}
+.status-dot.on{background:#21c997}.status-dot.off{background:#ff6577}
+.note{line-height:1.5}.pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#203653;margin:3px}
+.chart-wrap{height:300px;position:relative;width:100%;margin-top:12px;background:#0b1728;border:1px solid #263c58;border-radius:10px;overflow:hidden}
+#liveChart{display:block;width:100%;height:100%}.chart-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#a9bad0;margin-top:8px}.chart-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.contract-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.contract-cell{background:#0d192b;border-radius:9px;padding:10px;min-width:0}.contract-cell small{display:block;color:#9fb0c7}.contract-cell b{display:block;overflow-wrap:anywhere}
+
+#connect,#startTrading{background:#2563eb!important;color:#fff!important;border:1px solid #3b82f6!important;transition:background .15s ease,border-color .15s ease}
+#connect.is-running,#startTrading.is-running{background:#dc2626!important;border-color:#ef4444!important}
+</style></head>
+<body><main>
+<h1>Deriv · Random Even / Odd Trader</h1>
+<p class="muted">Random synthetic markets · random Even/Odd contracts · 2-tick duration · loss recovery</p>
+
+<div class="card">
+  <b>Deriv connection</b>
+  <div class="row" style="margin-top:10px">
+    <label>Deriv App ID
+      <input id="appId" inputmode="numeric" autocomplete="off" placeholder="Your Deriv App ID">
+    </label>
+    <label>Deriv API Token / PAT
+      <input id="apiToken" type="password" autocomplete="off" placeholder="Paste your Deriv PAT">
+    </label>
+  </div>
+  <p><button id="connect" style="width:100%">CONNECT TO DERIV</button></p>
+  <p class="small note">Enter the same App ID and PAT used by your working Matrix bot. Never enter your Deriv password.</p>
+  <div id="connection" class="small"><span class="status-dot"></span>Not connected</div>
+</div>
+
+<div class="card">
+  <small>LIVE MARKET PRICE</small>
+  <div id="price" class="price">—</div>
+  <div id="feed" class="small">Connect to Deriv to load available markets.</div>
+  <div id="count" class="small">No candles loaded</div>
+</div>
+
+
+
+
+<div class="card">
+  <b>Random market selection</b>
+  <div class="row" style="margin-top:10px">
+    <label>Eligible synthetic markets<select id="asset" disabled><option value="">Connect to scan markets</option></select></label>
+  </div>
+  <div class="small muted" id="randomMarketInfo">After connection, the bot checks which screenshot markets support Even/Odd contracts. Each trade randomly selects a market and an Even or Odd contract.</div>
+</div>
+
+<div class="card" id="liveChartPanel">
+  <b>LIVE CHART · CURRENT MARKET & CONTRACT</b>
+  <div class="row" style="margin-top:8px;align-items:center">
+    <div class="small" id="chartMarket">Waiting for live market</div>
+    <div class="small" id="chartCycle" style="text-align:right">Live cycle: waiting</div>
+  </div>
+  <div class="chart-entry-timer" style="display:flex;justify-content:space-between;align-items:center;gap:12px;background:#0d192b;border:1px solid #263c58;border-radius:9px;padding:10px 12px;margin:10px 0">
+    <div><small style="display:block;color:#9fb0c7">NEXT TRADE ENTRY TIMER</small><b id="entryCountdown" style="font-size:22px;font-variant-numeric:tabular-nums">--:--</b></div>
+    <div style="text-align:right"><small style="display:block;color:#9fb0c7">BOT ACTION</small><b id="entryCondition">Waiting for next candle</b></div>
+  </div>
+  <div class="chart-wrap"><canvas id="liveChart"></canvas></div>
+<div class="card" id="winRateCard">
+  <small>TOUCH / NO TOUCH TRADE HISTORY WIN RATE</small>
+  <div id="liveWinRate" class="price">0.00%</div>
+  <div id="liveWinRateDetail" class="small">0 wins · 0 losses · 0 settled trades</div>
+</div>
+<div class="card" id="lossStreakCard">
+  <small>HIGHEST LOSS STREAK CALCULATOR · SETTLED TRADE HISTORY</small>
+  <div class="contract-grid" style="margin-top:10px">
+    <div class="contract-cell"><small>HIGHEST CONSECUTIVE LOSSES</small><b id="highestLossStreak" style="font-size:25px;color:#ff6577">0</b></div>
+    <div class="contract-cell"><small>CURRENT LOSS STREAK</small><b id="currentLossStreak" style="font-size:25px">0</b></div>
+  </div>
+  <div id="lossStreakDetail" class="small muted" style="margin-top:9px">Calculated from all settled trades recorded in this session.</div>
+</div>
+
+  <div class="chart-legend">
+    <span><i class="chart-dot" style="background:#21c997"></i>Up candle</span>
+    <span><i class="chart-dot" style="background:#ff6577"></i>Down candle</span>
+    <span><i class="chart-dot" style="background:#f4bd50"></i>Live price</span>
+    <span><i class="chart-dot" style="background:#65a5ff"></i>Contract entry</span>
+  </div>
+  <div class="contract-grid">
+    <div class="contract-cell"><small>CONTRACT STATUS</small><b id="chartContractStatus">No open contract</b></div>
+    <div class="contract-cell"><small>LIVE CONTRACT P/L</small><b id="chartContractPL">—</b></div>
+    <div class="contract-cell"><small>ENTRY PRICE</small><b id="chartEntry">—</b></div>
+    <div class="contract-cell"><small>CURRENT / EXIT PRICE</small><b id="chartCurrent">—</b></div>
+    <div class="contract-cell"><small>DIRECTION</small><b id="chartDirection">—</b></div>
+    <div class="contract-cell"><small>TIME TO EXPIRY</small><b id="chartExpiry">—</b></div>
+  </div>
+  <p class="small muted" id="chartHint">Connect to Deriv to display live candles. When a trade opens, contract details will appear here.</p>
+</div>
+
+<div class="card" id="tradingPanel">
+  <b>Random Even / Odd trading settings</b>
+  <p class="small muted">Every trade randomly chooses one eligible synthetic market and independently chooses EVEN or ODD. Contract duration is fixed at 2 ticks. No Rise/Fall, Touch/No Touch, barrier, candle prediction, or technical indicator is used.</p>
+  <div class="row">
+    <label>Account mode<select id="accountMode"><option value="demo">DEMO</option><option value="real">LIVE / REAL</option></select></label>
+    <label>Contract duration<input value="2 ticks (fixed)" disabled></label>
+  </div>
+  <div class="row">
+    <label>Random contract option<input value="EVEN or ODD (random each trade)" disabled></label>
+  </div>
+  <div class="row">
+    <label>Base stake<input id="baseStake" type="number" min="0.35" step="0.01" value="1"></label>
+    <label>After-loss multiplier<input id="martingale" type="number" min="1" max="5" step="0.1" value="2"></label>
+    <label>Maximum recovery steps<input id="maxSteps" type="number" min="0" max="20" step="1" value=""></label>
+    <label>Maximum stake<input id="maxStake" type="number" min="0.35" step="0.01" value=""></label>
+  </div>
+  <div class="row">
+    <label>Session stop loss<input id="stopLoss" type="number" min="0" step="0.01" value=""></label>
+    <label>Session take profit<input id="takeProfit" type="number" min="0" step="0.01" value="10"></label>
+  </div>
+  <p class="small muted">Recovery is automatic: each loss advances the configured multiplier; one win resets the stake to the base amount and recovery step to zero, then the bot waits for the next candle.</p>
+  <div class="row">
+    <button id="startTrading">CONNECT &amp; START TRADING</button>
+    <button id="stopTrading" class="secondary">STOP BOT</button>
+  </div>
+  <div class="row">
+    <div class="ind"><small>BOT STATUS</small><b id="botStatus">STOPPED</b></div>
+    <div class="ind"><small>ACCOUNT BALANCE</small><b id="accountBalance">—</b></div>
+    <div class="ind"><small>CURRENT STAKE</small><b id="currentStake">1.00</b></div>
+    <div class="ind"><small>RECOVERY STEP</small><b id="recoveryStep">0</b></div>
+  </div>
+  <div class="row">
+    <div class="ind"><small>SESSION P/L</small><b id="sessionPL">0.00</b></div>
+    <div class="ind"><small>TRADES · W / L</small><b id="tradeRecord">0 · 0 / 0</b></div>
+  </div>
+  <p id="tradeStatus" class="small note">Connect Deriv, then start the bot. Demo mode is recommended for testing.</p>
+</div>
+
+</main>
+
+<div class="card" id="tradeHistoryPanel">
+  <div class="row" style="align-items:center">
+    <div><b>TRADE HISTORY</b><div class="small muted" id="historyCount">0 settled trades recorded</div></div>
+    <div><button id="downloadHistory" class="secondary" type="button">DOWNLOAD TRADE HISTORY (CSV)</button></div>
+  </div>
+  <div class="small muted" style="margin-top:8px">Download includes settled trades, contract IDs, direction, stake, entry/exit prices, duration, result and profit/loss.</div>
+  <div id="historyPreview" class="small muted" style="margin-top:10px">No settled trades yet.</div>
+</div>
+
+<script>
+const $=x=>document.getElementById(x);
+const API='https://api.derivws.com';
+const PUBLIC_WS='wss://api.derivws.com/trading/v1/options/ws/public';
+let ws=null, authWs=null, requestSeq=1, pending=new Map(), tickSub=null, liveSymbol='', lastQuote=null, activeMarkets=[];
+let chartBars=[], chartLiveBar=null, chartContract=null, chartFrame=null;
+let eligibleDigitMarkets=[];
+// Explicit trading state: keep all values initialized before any button handlers run.
+let tradeWs=null, tradeReq=700000, tradePending=null, tradeRunning=false, tradeAuthorized=false;
+let sessionStake=1, recoveryStep=0, sessionPL=0, wins=0, losses=0, tradeCount=0;
+let tradeHistory=[], selectedAccountCurrency='USD', lastTradedCandleKey='';
+function setConn(text,kind='wait'){
+  const dot=kind==='on'?'on':kind==='off'?'off':'';
+  $('connection').innerHTML='<span class="status-dot '+dot+'"></span>'+text;
+}
+function send(obj){
+  if(!ws||ws.readyState!==WebSocket.OPEN) throw Error('Not connected to Deriv. Tap CONNECT TO DERIV.');
+  ws.send(JSON.stringify(obj));
+}
+function request(obj,timeoutMs=18000){
+  return new Promise((resolve,reject)=>{
+    const req_id=requestSeq++;
+    const timer=setTimeout(()=>{pending.delete(req_id);reject(Error('Deriv request timed out. Check connection and try again.'))},timeoutMs);
+    pending.set(req_id,{resolve,reject,timer});
+    send({...obj,req_id});
+  });
+}
+function closeSocket(){
+  if(ws){try{ws.close()}catch(e){}}
+  ws=null; pending.forEach(p=>{clearTimeout(p.timer);p.reject(Error('Deriv connection closed'))});pending.clear();
+}
+async function derivApi(path,method='GET'){
+  const app=$('appId').value.trim(),pat=$('apiToken').value.trim();
+  if(!app)throw Error('Enter your Deriv App ID.');
+  if(!pat)throw Error('Enter your Deriv API Token/PAT.');
+  let response;
+  try{response=await fetch(API+path,{method,mode:'cors',cache:'no-store',
+    headers:{'Authorization':'Bearer '+pat,'Deriv-App-ID':app,'Accept':'application/json','Content-Type':'application/json'}})}
+  catch(e){throw Error('Deriv REST connection failed: '+e.message)}
+  let data={};try{data=await response.json()}catch(e){throw Error('Deriv returned an invalid response (HTTP '+response.status+').')}
+  if(!response.ok||data.errors?.length){const er=data.errors?.[0];throw Error((er?.code||'HTTP_'+response.status)+': '+(er?.message||data.message||'Deriv API rejected the request'))}
+  return data;
+}
+function openSocket(url,label){
+  return new Promise((resolve,reject)=>{
+    const socket=new WebSocket(url);let finished=false;
+    const timer=setTimeout(()=>{if(!finished){finished=true;try{socket.close()}catch(e){}reject(Error(label+' connection timed out.'))}},15000);
+    socket.onopen=()=>{if(finished)return;finished=true;clearTimeout(timer);resolve(socket)};
+    socket.onerror=()=>{if(!finished){finished=true;clearTimeout(timer);reject(Error(label+' WebSocket could not open.'))}};
+  });
+}
+async function discoverDigitMarkets(){
+  // Restrict discovery to the synthetic markets shown in the user's Deriv screenshot.
+  const wanted=/volatility\s*(100|10|15|25|30|50|75|90)(\s*\(\s*1s\s*\))?|jump\s*(10|25|50|75)\s*index|bull\s*market\s*index|bear\s*market\s*index/i;
+  const candidates=activeMarkets.filter(x=>wanted.test((x.display_name||'')+' '+(x.symbol||'')));
+  const checked=await Promise.all(candidates.map(async market=>{
+    try{
+      const r=await request({contracts_for:market.symbol,currency:selectedAccountCurrency});
+      const available=r.contracts_for?.available||r.available||[];
+      const types=available.map(x=>String(x.contract_type||x.contractType||'').toUpperCase());
+      return types.includes('DIGITEVEN')&&types.includes('DIGITODD')?market:null;
+    }catch(e){return null;}
+  }));
+  eligibleDigitMarkets=checked.filter(Boolean);
+  $('asset').innerHTML=eligibleDigitMarkets.map(x=>'<option value="'+escapeHtml(x.symbol)+'">'+escapeHtml(x.display_name||x.symbol)+' ('+escapeHtml(x.symbol)+')</option>').join('');
+  $('asset').disabled=eligibleDigitMarkets.length===0;
+  $('randomMarketInfo').textContent=eligibleDigitMarkets.length
+    ? eligibleDigitMarkets.length+' markets verified for both Even and Odd contracts. Market and contract option are randomized independently on every trade.'
+    : 'No screenshot markets were confirmed for both Even and Odd contracts. Trading is disabled rather than guessing which markets support them.';
+  if(eligibleDigitMarkets.length){$('asset').value=eligibleDigitMarkets[0].symbol;await subscribeSelected();}
+  return eligibleDigitMarkets;
+}
+async function connect(){
+  $('connect').disabled=true;setConn('Connecting with your Matrix App ID + PAT method…');
+  closeSocket();
+  tradeAuthorized=false;
+  tradeWs=null;
+  if(authWs){try{authWs.close()}catch(e){}authWs=null}
+  try{
+    const app=$('appId').value.trim(),pat=$('apiToken').value.trim();
+    if(!app)throw Error('Enter your Deriv App ID.');
+    if(!pat)throw Error('Enter your Deriv API Token/PAT.');
+    setConn('Step 1/4 · opening Deriv public market feed…');
+    ws=await openSocket(PUBLIC_WS,'Deriv public market');
+    ws.onmessage=ev=>{
+      let m;try{m=JSON.parse(ev.data)}catch(e){return}
+      if(m.req_id&&pending.has(m.req_id)){
+        const p=pending.get(m.req_id);pending.delete(m.req_id);clearTimeout(p.timer);
+        if(m.error)p.reject(Error(m.error.message||m.error.code||'Deriv market API error'));else p.resolve(m);
+        return;
+      }
+      if(m.msg_type==='tick'&&m.tick){
+        lastQuote=m.tick;
+        if(m.tick.symbol===liveSymbol){
+          lastQuote=m.tick;
+          $('price').textContent=Number(m.tick.quote).toFixed(5);$('feed').textContent='Deriv live tick · '+m.tick.symbol;
+          updateLiveChartTick(m.tick);
+        }
+      }
+      if(m.error)setConn(m.error.message||'Deriv market feed error','off');
+    };
+    ws.onclose=()=>{if(!$('asset').disabled){setConn('Deriv market feed disconnected. Reconnect to continue.','off');$('asset').disabled=true}};
+    setConn('Step 2/4 · validating App ID + PAT…');
+    const accounts=await derivApi('/trading/v1/options/accounts');
+    const accountData=accounts?.data;
+    const list=Array.isArray(accountData)?accountData:
+      (Array.isArray(accountData?.accounts)?accountData.accounts:
+      (accountData?[accountData]:[]));
+    const active=list.filter(x=>String(x.status||'active').toLowerCase()==='active');
+    if(!active.length)throw Error('No active Deriv Options account was returned for this PAT.');
+    const wantedType=$('accountMode').value==='demo'?'demo':'real';
+    const matching=active.filter(x=>String(x.account_type||x.type||'').toLowerCase()===wantedType);
+    const pool=matching.length?matching:active.filter(x=>{
+      const id=String(x.account_id||x.loginid||'');
+      return wantedType==='demo'?/^VRTC/i.test(id):/^CR/i.test(id);
+    });
+    if(!pool.length)throw Error('No active '+wantedType.toUpperCase()+' Options account was found for this PAT. Check that your PAT has trade permission and the selected account exists.');
+    const account=pool.find(x=>String(x.currency||'').toUpperCase()==='USD')||pool[0];
+    selectedAccountCurrency=String(account.currency||'USD').toUpperCase();
+    setConn('Step 3/4 · requesting authenticated WebSocket OTP…');
+    const otp=await derivApi('/trading/v1/options/accounts/'+encodeURIComponent(account.account_id)+'/otp','POST');
+    const authUrl=otp?.data?.url||otp?.data?.websocket_url||otp?.data?.websocketUrl||otp?.data?.ws_url;
+    if(!authUrl)throw Error('Deriv did not return an authenticated WebSocket URL.');
+    setConn('Step 4/4 · opening authenticated Deriv session…');
+    authWs=await openSocket(authUrl,'Authenticated Deriv');
+    const r=await request({active_symbols:'brief'});
+    // New Deriv API uses underlying_symbol / underlying_symbol_name.
+    // Legacy responses use symbol / display_name. Accept both schemas.
+    activeMarkets=(Array.isArray(r.active_symbols)?r.active_symbols:[])
+      .filter(x=>x && x.is_trading_suspended!==1 && (x.underlying_symbol||x.symbol))
+      .map(x=>{
+        const code=String(x.underlying_symbol||x.symbol||'').trim();
+        const name=String(x.underlying_symbol_name||x.display_name||code).trim();
+        return {...x, symbol:code, display_name:name};
+      })
+      .filter(x=>x.symbol);
+    if(!activeMarkets.length)throw Error('Deriv connected, but no valid active market symbols were returned.');
+    const preferredMarket = x => /volatility|step|bull|bear/i.test((x.display_name||'')+' '+(x.symbol||''));
+    activeMarkets.sort((x,y)=>(Number(preferredMarket(y))-Number(preferredMarket(x))) ||
+      String(x.display_name||x.symbol).localeCompare(String(y.display_name||y.symbol)));
+    $('asset').innerHTML=activeMarkets.map(x=>'<option value="'+escapeHtml(x.symbol)+'">'+escapeHtml(x.display_name||x.symbol)+' ('+escapeHtml(x.symbol)+')</option>').join('');
+    // Screenshot-matched startup market: Volatility 10 (1s) Index (1HZ10V).
+    // Fall back to a Volatility 10 display-name match if symbol naming differs.
+    $('asset').disabled=true;
+    setConn('Connected · checking screenshot markets for Even/Odd support…','wait');
+    // Trading uses the authenticated Options socket; market ticks remain separate.
+    $('feed').textContent='Deriv authenticated connection · checking Even/Odd markets';
+    try {
+      await connectTradeSocket();
+      await discoverDigitMarkets();
+      setConn('Connected · '+eligibleDigitMarkets.length+' Even/Odd markets verified','on');
+    } catch (tradeError) {
+      tradeAuthorized=false;
+      tradeSay('Market feed is connected; trading socket failed: '+tradeError.message+'. Press CONNECT & START again after checking your PAT permissions.');
+    }
+    return !!(ws&&ws.readyState===WebSocket.OPEN&&tradeAuthorized&&tradeWs&&tradeWs.readyState===WebSocket.OPEN);
+  }catch(e){
+    setConn(e.message,'off');$('feed').textContent=e.message;closeSocket();
+    if(authWs){try{authWs.close()}catch(e){}authWs=null}
+    return false;
+  }finally{$('connect').disabled=false}
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function subscribeSelected(){
+  if(!ws||ws.readyState!==WebSocket.OPEN)return;
+  const sym=$('asset').value;if(!sym)return;
+  try{
+    if(tickSub)send({forget:tickSub});
+    liveSymbol=sym;lastQuote=null;chartBars=[];chartLiveBar=null;chartContract=null;renderContractPanel();drawLiveChart();
+    const r=await request({ticks:sym,subscribe:1});
+    tickSub=r.subscription&&r.subscription.id||null;
+    if(r.tick){lastQuote=r.tick;$('price').textContent=Number(r.tick.quote).toFixed(5);updateLiveChartTick(r.tick)}
+    $('feed').textContent='Deriv live tick · '+sym;
+  }catch(e){$('feed').textContent=e.message}
+}
+$('asset').addEventListener('change',subscribeSelected);
+$('connect').addEventListener('click',connect);
+
+function chartFmt(v){
+  if(v===null||v===undefined||!Number.isFinite(Number(v)))return '—';
+  return Number(v).toFixed(5);
+}
+function renderContractPanel(){
+  const c=chartContract;
+  $('chartContractStatus').textContent=c?c.status:'No open contract';
+  $('chartContractPL').textContent=c?((Number(c.profit)>=0?'+':'')+money(Number(c.profit||0))):'—';
+  $('chartContractPL').style.color=c?(Number(c.profit)>=0?'#21c997':'#ff6577'):'';
+  $('chartEntry').textContent=c?chartFmt(c.entry):'—';
+  $('chartCurrent').textContent=c?chartFmt(c.current??(lastQuote&&lastQuote.symbol===liveSymbol?lastQuote.quote:null)):'—';
+  $('chartDirection').textContent=c?c.direction:'—';
+  let remain='—';
+  if(c&&c.expiry){const exp=Number(c.expiry);if(Number.isFinite(exp)){const sec=Math.max(0,exp-Math.floor(Date.now()/1000));remain=sec+'s';}}
+  $('chartExpiry').textContent=remain;
+  if(c)$('chartHint').textContent='Contract #'+(c.contractId||'—')+' · Entry and live price are shown against the chart where available.';
+}
+function updateLiveChartTick(tick){
+  const price=Number(tick.quote),epoch=Number(tick.epoch||Date.now()/1000);
+  if(!Number.isFinite(price))return;
+  const tf=60,bucket=Math.floor(epoch/tf)*tf;
+  if(!chartLiveBar||chartLiveBar.epoch!==bucket){
+    if(chartLiveBar&&(!chartBars.length||chartLiveBar.epoch>chartBars[chartBars.length-1].epoch)){
+      chartBars.push({...chartLiveBar});chartBars=chartBars.slice(-100);
+    }
+    chartLiveBar={epoch:bucket,open:price,high:price,low:price,close:price,n:1};
+  }else{
+    chartLiveBar.high=Math.max(chartLiveBar.high,price);
+    chartLiveBar.low=Math.min(chartLiveBar.low,price);
+    chartLiveBar.close=price;chartLiveBar.n++;
+  }
+  $('chartCycle').textContent='Live cycle: '+new Date(bucket*1000).toLocaleTimeString()+' → '+new Date((bucket+tf)*1000).toLocaleTimeString();
+  $('chartMarket').textContent=$('asset').selectedOptions[0]?.textContent||liveSymbol||'Live market';
+  if(chartContract){chartContract.current=price;renderContractPanel()}
+  drawLiveChart();
+}
+function drawLiveChart(){
+  const canvas=$('liveChart');if(!canvas)return;
+  const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;
+  const dpr=Math.min(window.devicePixelRatio||1,2),w=Math.floor(rect.width*dpr),h=Math.floor(rect.height*dpr);
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);
+  const pad={l:12*dpr,r:68*dpr,t:14*dpr,b:22*dpr};
+  const data=chartBars.slice(-65).map(x=>({...x}));
+  if(chartLiveBar)data.push({...chartLiveBar});
+  if(!data.length){
+    ctx.fillStyle='#a9bad0';ctx.font=`${13*dpr}px system-ui`;ctx.fillText('Waiting for live candle data…',pad.l,35*dpr);return;
+  }
+  const prices=data.flatMap(b=>[b.high,b.low]);
+  if(lastQuote&&lastQuote.symbol===liveSymbol)prices.push(Number(lastQuote.quote));
+  if(chartContract&&Number.isFinite(Number(chartContract.entry)))prices.push(Number(chartContract.entry));
+  let min=Math.min(...prices),max=Math.max(...prices);if(min===max){min-=1;max+=1}
+  const spread=(max-min)*.08;min-=spread;max+=spread;
+  const cw=w-pad.l-pad.r,ch=h-pad.t-pad.b;
+  const y=v=>pad.t+(max-v)/(max-min)*ch;
+  const xStep=cw/data.length,bodyW=Math.max(2*dpr,Math.min(9*dpr,xStep*.58));
+  ctx.strokeStyle='#20344e';ctx.lineWidth=1*dpr;
+  for(let i=0;i<5;i++){const yy=pad.t+ch*i/4;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();ctx.fillStyle='#91a4bd';ctx.font=`${9*dpr}px system-ui`;ctx.fillText((max-(max-min)*i/4).toFixed(3),w-pad.r+5*dpr,yy+3*dpr)}
+  data.forEach((b,i)=>{
+    const cx=pad.l+xStep*(i+.5),up=b.close>=b.open,color=up?'#21c997':'#ff6577';
+    ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1.3*dpr;
+    ctx.beginPath();ctx.moveTo(cx,y(b.high));ctx.lineTo(cx,y(b.low));ctx.stroke();
+    const top=Math.min(y(b.open),y(b.close)),bh=Math.max(1.5*dpr,Math.abs(y(b.open)-y(b.close)));
+    ctx.fillRect(cx-bodyW/2,top,bodyW,bh);
+  });
+  const live=chartLiveBar?chartLiveBar.close:(lastQuote&&lastQuote.symbol===liveSymbol?Number(lastQuote.quote):data[data.length-1].close);
+  if(Number.isFinite(live)){
+    const yy=y(live);ctx.setLineDash([4*dpr,3*dpr]);ctx.strokeStyle='#f4bd50';ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#f4bd50';ctx.fillRect(w-pad.r+2*dpr,yy-8*dpr,64*dpr,16*dpr);ctx.fillStyle='#101b2a';ctx.font=`bold ${9*dpr}px system-ui`;ctx.fillText(live.toFixed(3),w-pad.r+5*dpr,yy+3*dpr);
+  }
+  if(chartContract&&Number.isFinite(Number(chartContract.entry))){
+    const yy=y(Number(chartContract.entry));ctx.setLineDash([3*dpr,3*dpr]);ctx.strokeStyle='#65a5ff';ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();ctx.setLineDash([]);
+  }
+}
+window.addEventListener('resize',drawLiveChart);
+
+let nextTradeAt=0, tradeScheduler=null;
+function updateEntryCountdown(){
+  const el=$('entryCountdown'),condition=$('entryCondition');
+  if(!el||!condition)return;
+  if(!tradeRunning){el.textContent='--:--';condition.textContent='Bot stopped';return;}
+  if(!ws||ws.readyState!==WebSocket.OPEN||!nextTradeAt){el.textContent='--:--';condition.textContent='Waiting for Deriv connection';return;}
+  const left=Math.max(0,Math.ceil((nextTradeAt-Date.now())/1000));
+  el.textContent='00:'+String(left).padStart(2,'0');
+  condition.textContent=tradePending?'Contract in progress':(left<=1?'Preparing random Even/Odd entry':'Waiting for next scheduled entry');
+}
+function nextMinuteEntryAt(now=Date.now()){
+  return (Math.floor(now/60000)+1)*60000+1000;
+}
+function stopTradeScheduler(){
+  if(tradeScheduler){clearInterval(tradeScheduler);tradeScheduler=null;}
+  nextTradeAt=0;
+}
+function startTradeScheduler(){
+  stopTradeScheduler();
+  if(!tradeRunning||!ws||ws.readyState!==WebSocket.OPEN)return;
+  nextTradeAt=nextMinuteEntryAt();
+  tradeScheduler=setInterval(()=>{
+    if(!tradeRunning){stopTradeScheduler();updateEntryCountdown();return;}
+    if(!ws||ws.readyState!==WebSocket.OPEN){tradeSay('Market feed disconnected. Waiting for reconnection.');updateEntryCountdown();return;}
+    const now=Date.now();
+    if(now>=nextTradeAt){
+      nextTradeAt=nextMinuteEntryAt(now);
+      if(!tradePending)placeTouchNoTouchTrade('new candle');
+    }
+    updateEntryCountdown();
+  },50);
+}
+
+function tradeSay(s){$('tradeStatus').textContent=s}
+function tradeReqId(){tradeReq=Number.isFinite(tradeReq)?tradeReq+1:700001;return tradeReq}
+function tradeSend(o){
+  if(!tradeWs||tradeWs.readyState!==WebSocket.OPEN)throw Error('Trading WebSocket is disconnected.');
+  const req_id=tradeReqId();
+  tradeWs.send(JSON.stringify({...o,req_id}));
+  return req_id;
+}
+function clearTradeResponseTimer(){
+  if(tradePending?.responseTimer){clearTimeout(tradePending.responseTimer);tradePending.responseTimer=null;}
+}
+function armTradeResponseTimer(stage,ms){
+  clearTradeResponseTimer();
+  const expectedId=tradePending?.requestId;
+  if(!tradePending)return;
+  tradePending.responseTimer=setTimeout(()=>{
+    if(!tradePending||tradePending.stage!==stage||tradePending.requestId!==expectedId)return;
+    if(stage==='proposal'){
+      tradePending=null;
+      tradeSay('Deriv did not return an Even/Odd proposal in time. No purchase was confirmed; the bot will try again at the next scheduled entry.');
+      return;
+    }
+    // A delayed buy acknowledgement is ambiguous: the purchase may have reached Deriv.
+    // Stop rather than risk submitting a duplicate contract.
+    tradeRunning=false;
+    stopTradeScheduler();
+    updateTradeUI();
+    updateEntryCountdown();
+    tradeSay('BUY acknowledgement timed out. The purchase status is uncertain, so the bot has stopped to prevent a duplicate trade. Check Deriv open positions before restarting.');
+  },ms);
+}
+function money(n){return Number(n||0).toFixed(2)}
+function updateConnectionButtonColors(){
+  const running=!!tradeRunning;
+  ['connect','startTrading'].forEach(id=>{
+    const el=$(id);if(!el)return;
+    el.classList.toggle('is-running',running);
+    el.setAttribute('aria-pressed',running?'true':'false');
+  });
+}
+
+function updateLiveWinRate(){
+  // Recalculate from the complete recorded trade history, including the latest settlement.
+  const recorded=tradeHistory;
+  const historyWins=recorded.filter(x=>x.result==='WIN').length;
+  const historyLosses=recorded.filter(x=>x.result==='LOSS').length;
+  const breakeven=recorded.filter(x=>x.result==='BREAKEVEN').length;
+  const decided=historyWins+historyLosses;
+  const rate=decided?historyWins/decided*100:0;
+  const value=$('liveWinRate'),detail=$('liveWinRateDetail');
+  if(value)value.textContent=rate.toFixed(2)+'%';
+  if(detail)detail.textContent=historyWins+' wins · '+historyLosses+' losses · '+breakeven+' breakeven · '+recorded.length+' total trades (latest included)';
+
+  // Longest consecutive LOSS run in chronological settled-trade order.
+  // A WIN or BREAKEVEN ends a run; no open/unsettled contract is counted.
+  let currentRun=0,highestRun=0;
+  for(const trade of recorded){
+    if(trade.result==='LOSS'){
+      currentRun++;
+      if(currentRun>highestRun)highestRun=currentRun;
+    }else{
+      currentRun=0;
+    }
+  }
+  const highestEl=$('highestLossStreak'),currentEl=$('currentLossStreak'),streakDetail=$('lossStreakDetail');
+  if(highestEl)highestEl.textContent=String(highestRun);
+  if(currentEl)currentEl.textContent=String(currentRun);
+  if(streakDetail)streakDetail.textContent=recorded.length
+    ? 'Based on '+recorded.length+' settled trades · latest settlement included · wins and breakevens reset the streak.'
+    : 'No settled trades recorded yet. The calculator updates after each contract settles.';
+}
+function updateTradeUI(){
+  $('botStatus').textContent=tradeRunning?'RUNNING':'STOPPED';
+  $('currentStake').textContent=money(sessionStake);
+  $('recoveryStep').textContent=String(recoveryStep);
+  $('sessionPL').textContent=money(sessionPL);
+  $('tradeRecord').textContent=tradeCount+' · '+wins+' / '+losses;
+  updateConnectionButtonColors();
+}
+async function connectTradeSocket(){
+  tradeAuthorized=false;
+  if(!authWs||authWs.readyState!==WebSocket.OPEN)
+    throw Error('Authenticated Options WebSocket is not open. Reconnect to Deriv.');
+  // Use the OTP-authenticated Options socket for trading; legacy v3 is not
+  // compatible with the current Matrix App ID + PAT connection workflow.
+  tradeWs=authWs;
+  tradeWs.onmessage=ev=>{
+    let m;try{m=JSON.parse(ev.data)}catch(e){return}
+    onTradeMessage(m);
+  };
+  tradeWs.onclose=()=>{
+    tradeAuthorized=false;
+    tradeWs=null;
+    if(tradeRunning){
+      tradeRunning=false;
+      stopTradeScheduler();
+      updateTradeUI();
+      updateEntryCountdown();
+      tradeSay('Authenticated trading connection closed. Bot stopped; reconnect before restarting. Any already-purchased contract must still be checked in Deriv.');
+    }
+  };
+  tradeAuthorized=true;
+  try{tradeSend({balance:1,subscribe:1})}catch(e){}
+  if(tradePending?.stage==='open'&&tradePending.contractId){
+    try{
+      tradePending.monitorReqId=tradeSend({proposal_open_contract:1,contract_id:tradePending.contractId,subscribe:1});
+      tradePending.monitorAttempts=0;
+      tradeSay('Trading connection restored · resubscribed to existing contract #'+tradePending.contractId+'. No duplicate purchase will be sent.');
+    }catch(e){tradeSay('Trading connection ready, but existing contract monitoring could not resume: '+e.message)}
+  }else{
+    tradeSay('Authenticated Options trading connection ready · '+$('accountMode').value.toUpperCase()+' account. Ready.');
+  }
+}
+function apiFlag(value){return value===true||value===1||value==='1';}
+function onTradeMessage(m){
+  // Dedicated Even/Odd execution and settlement handler.
+  // Each new contract independently randomizes its eligible market and digit option.
+  if(m.msg_type==='balance'&&m.balance){
+    $('accountBalance').textContent=money(m.balance.balance)+' '+(m.balance.currency||selectedAccountCurrency);
+    return;
+  }
+  if(m.error){
+    const pendingNow=tradePending;
+    const isPendingRequest=!!pendingNow && m.req_id!=null && Number(m.req_id)===Number(pendingNow.requestId);
+    const isMonitorError=!!pendingNow && pendingNow.stage==='open' && m.req_id!=null && Number(m.req_id)===Number(pendingNow.monitorReqId);
+    // Ignore errors belonging to unrelated subscriptions/requests. They must not
+    // clear a proposal or purchase that is currently being processed.
+    if(!isPendingRequest&&!isMonitorError){
+      tradeSay('Deriv API notice ['+(m.error.code||'API_ERROR')+']: '+(m.error.message||'Request failed'));
+      return;
+    }
+    const errorCode=m.error.code||'API_ERROR';
+    const errorMessage=m.error.message||errorCode;
+    if(isMonitorError){
+      pendingNow.monitorAttempts=(pendingNow.monitorAttempts||0)+1;
+      tradeSay('Contract #'+pendingNow.contractId+' is purchased, but the live status subscription returned ['+errorCode+']: '+errorMessage+'. Retrying contract monitoring.');
+      if(pendingNow.monitorAttempts<=5){
+        const contractId=pendingNow.contractId;
+        setTimeout(()=>{
+          if(tradePending&&tradePending.stage==='open'&&String(tradePending.contractId)===String(contractId)&&tradeWs&&tradeWs.readyState===WebSocket.OPEN){
+            try{tradePending.monitorReqId=tradeSend({proposal_open_contract:1,contract_id:contractId,subscribe:1});}
+            catch(e){tradeSay('Contract monitoring retry failed: '+e.message)}
+          }
+        },3000);
+      }else{
+        tradeRunning=false;stopTradeScheduler();updateTradeUI();updateEntryCountdown();
+        tradeSay('Contract #'+pendingNow.contractId+' is still recorded as purchased, but Deriv status updates could not be restored. Bot stopped; check the open position in Deriv.');
+      }
+      return;
+    }
+    clearTradeResponseTimer();
+    tradePending=null;
+    tradeSay('Touch/No Touch '+(isPendingRequest?'request':'API request')+' rejected ['+errorCode+']: '+errorMessage+'. No new contract was confirmed.');
+    if(['InvalidToken','AuthorizationRequired','Unauthorized','PermissionDenied'].includes(m.error.code)){
+      tradeAuthorized=false;tradeRunning=false;stopTradeScheduler();updateTradeUI();updateEntryCountdown();
+    }
+    return;
+  }
+  if((m.msg_type==='proposal'||m.proposal)&&tradePending?.stage==='proposal'){
+    if(m.req_id!=null&&Number(m.req_id)!==Number(tradePending.requestId))return;
+    const proposal=m.proposal;
+    if(!proposal?.id){clearTradeResponseTimer();tradePending=null;tradeSay('Deriv returned no Touch/No Touch proposal ID.');return;}
+    const echo=m.echo_req||{};
+    if(echo.contract_type && echo.contract_type!==tradePending.contractCode){clearTradeResponseTimer();tradePending=null;tradeSay('Safety stop: Deriv returned a different Even/Odd contract type.');return;}
+    if(echo.underlying_symbol && echo.underlying_symbol!==tradePending.symbol){clearTradeResponseTimer();tradePending=null;tradeSay('Safety stop: Deriv returned a different market from the randomly selected market.');return;}
+    clearTradeResponseTimer();
+    tradePending.stage='buy';
+    try{
+      tradePending.requestId=tradeSend({buy:proposal.id,price:Number(proposal.ask_price||sessionStake)});
+      armTradeResponseTimer('buy',15000);
+      tradeSay('Even/Odd proposal accepted · purchasing '+tradePending.contractCode+'…');
+    }catch(e){tradePending=null;tradeSay('Could not submit the Touch/No Touch purchase: '+e.message)}
+    return;
+  }
+  if((m.msg_type==='buy'||m.buy)&&tradePending?.stage==='buy'){
+    if(m.req_id!=null&&Number(m.req_id)!==Number(tradePending.requestId))return;
+    clearTradeResponseTimer();
+    const id=m.buy?.contract_id;
+    if(!id){tradePending=null;tradeSay('Deriv did not return a contract ID; purchase was not confirmed.');return;}
+    tradePending.stage='open';tradePending.contractId=id;tradePending.monitorAttempts=0;
+    chartContract={direction:tradePending.contractType,entry:null,current:null,profit:0,expiry:null,status:'OPEN',contractId:id};
+    renderContractPanel();
+    try{tradePending.monitorReqId=tradeSend({proposal_open_contract:1,contract_id:id,subscribe:1});}
+    catch(e){tradeSay('Purchased contract #'+id+', but monitoring could not start: '+e.message+'. The bot will stop to avoid another entry.');tradeRunning=false;stopTradeScheduler();updateTradeUI();updateEntryCountdown();return;}
+    tradeSay('Purchased '+tradePending.contractType+' · '+tradePending.market+' · 2 ticks · contract #'+id+'.');
+    return;
+  }
+  if((m.msg_type==='proposal_open_contract'||m.proposal_open_contract)&&tradePending?.stage==='open'){
+    const c=m.proposal_open_contract;
+    if(!c || String(c.contract_id)!==String(tradePending.contractId))return;
+    chartContract=chartContract||{direction:tradePending.contractType,contractId:tradePending.contractId};
+    chartContract.entry=c.entry_spot??chartContract.entry;
+    chartContract.current=c.current_spot??c.exit_spot??chartContract.current;
+    chartContract.profit=Number(c.profit||0);
+    chartContract.expiry=c.date_expiry||c.expiry_time||chartContract.expiry;
+    const status=String(c.status||c.contract_status||'').toLowerCase();
+    const terminal=apiFlag(c.is_sold)||apiFlag(c.is_expired)||['won','lost','sold','expired','cancelled'].includes(status);
+    chartContract.status=terminal?(status.toUpperCase()||'SETTLED'):(status.toUpperCase()||'OPEN');
+    renderContractPanel();
+    if(terminal && !tradePending.settlementProcessed){
+      tradePending.settlementProcessed=true;
+      clearTradeResponseTimer();
+      settleTrade(Number(c.profit||0),c);
+    }
+  }
+}
+function placeTouchNoTouchTrade(reason='scheduled entry',isRecovery=false){
+  if(!tradeRunning)return;
+  if(!tradeAuthorized||!tradeWs||tradeWs.readyState!==WebSocket.OPEN){tradeSay('Trading connection is not ready. Reconnect before trading.');return;}
+  if(tradePending){tradeSay('Waiting for the current Even/Odd contract to settle.');return;}
+  if(!eligibleDigitMarkets.length){tradeSay('No verified Even/Odd markets are available. Connect and scan markets first.');return;}
+  const market=eligibleDigitMarkets[Math.floor(Math.random()*eligibleDigitMarkets.length)];
+  const contractCode=Math.random()<0.5?'DIGITEVEN':'DIGITODD';
+  const optionLabel=contractCode==='DIGITEVEN'?'EVEN':'ODD';
+  const durationValue=2, durationUnit='t', durationLabel='2 ticks';
+  const req={proposal:1,amount:sessionStake,basis:'stake',contract_type:contractCode,
+    currency:selectedAccountCurrency,underlying_symbol:market.symbol,duration:durationValue,duration_unit:durationUnit,subscribe:1};
+  tradePending={stage:'proposal',direction:optionLabel,contractType:optionLabel,contractCode,barrier:'',market:market.display_name||market.symbol,
+    symbol:market.symbol,candle:Math.floor(Date.now()/60000)*60,stake:sessionStake,duration:durationLabel,startedAt:new Date().toISOString(),contractId:null};
+  // Keep the chart focused on the market chosen for this individual trade.
+  if($('asset').value!==market.symbol){$('asset').value=market.symbol;subscribeSelected();}
+  try{
+    tradePending.requestId=tradeSend(req);
+    armTradeResponseTimer('proposal',20000);
+    tradeSay((isRecovery?'Recovery ':'')+'RANDOM '+market.display_name+' · '+optionLabel+' · 2 ticks · stake '+money(sessionStake)+'.');
+  }catch(e){clearTradeResponseTimer();tradePending=null;tradeSay(e.message);}
+}
+function csvCell(v){const x=String(v??'');return '"'+x.replace(/"/g,'""')+'"'}
+function renderTradeHistory(){
+  $('historyCount').textContent=tradeHistory.length+' settled trade'+(tradeHistory.length===1?'':'s')+' recorded';
+  $('historyPreview').textContent=tradeHistory.length?tradeHistory.slice(-5).reverse().map(x=>`${x.result} · ${x.direction} · ${x.market} · ${money(x.profit_loss)} ${selectedAccountCurrency}`).join(' | '):'No settled trades yet.';
+}
+$('downloadHistory').addEventListener('click',()=>{
+  if(!tradeHistory.length){tradeSay('No settled trades to download yet.');return;}
+  const cols=['time','contract_id','market','symbol','direction','contract_type','barrier','stake','duration','entry_price','exit_price','profit_loss','result','session_profit_loss'];
+  const lines=[cols.join(','),...tradeHistory.map(row=>cols.map(k=>csvCell(row[k])).join(','))];
+  const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8;'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='deriv-trade-history-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+});
+function settleTrade(profit,c){
+  const p=tradePending;if(!p)return;
+  clearTradeResponseTimer();
+  tradePending=null;tradeCount++;sessionPL+=profit;
+  tradeHistory.push({time:new Date().toISOString(),contract_id:p.contractId||c.contract_id||'',market:p.market||'',symbol:p.symbol||'',direction:p.direction||'',contract_type:p.contractCode||p.contractType||'',barrier:p.barrier||'',stake:p.stake??'',duration:p.duration||'',entry_price:c.entry_spot??chartContract?.entry??'',exit_price:c.exit_spot??c.current_spot??chartContract?.current??'',profit_loss:profit,result:profit>0?'WIN':profit<0?'LOSS':'BREAKEVEN',session_profit_loss:sessionPL});
+  renderTradeHistory();
+  updateLiveWinRate();
+  if(chartContract){chartContract.status=profit>0?'WON':profit<0?'LOST':'BREAKEVEN';chartContract.profit=profit;renderContractPanel()}
+  if(profit>0){
+    wins++;sessionStake=Number($('baseStake').value)||1;recoveryStep=0;
+    tradeSay('WIN · '+money(profit)+' profit. Stake reset to base. Waiting for the next scheduled entry.');
+  }else if(profit<0){
+    losses++;recoveryStep++;
+    const mult=Math.max(1,Number($('martingale').value)||2);
+    const capInput=$('maxStake').value.trim();const cap=capInput===''?Infinity:Math.max(Number($('baseStake').value)||1,Number(capInput));
+    const next=(Number($('baseStake').value)||1)*Math.pow(mult,recoveryStep);
+    const maxStepsInput=$('maxSteps').value.trim();const maxSteps=maxStepsInput===''?Infinity:Number(maxStepsInput);
+    if(recoveryStep>maxSteps||next>cap){
+      tradeRunning=false;tradeSay('LOSS · '+money(profit)+'. Recovery limit reached; bot stopped.');
+    }else{
+      sessionStake=Number(next.toFixed(2));
+      tradeSay('LOSS · '+money(profit)+'. Next recovery stake '+money(sessionStake)+'.');
+    }
+  }else{
+    tradeSay('BREAKEVEN · stake unchanged. Waiting for the next scheduled candle.');
+  }
+  if(Number($('stopLoss').value)>0&&sessionPL<=-Math.abs(Number($('stopLoss').value))){tradeRunning=false;tradeSay('Session stop-loss reached. Bot stopped.')}
+  if(Number($('takeProfit').value)>0&&sessionPL>=Math.abs(Number($('takeProfit').value))){tradeRunning=false;tradeSay('Session take-profit reached. Bot stopped.')}
+  updateTradeUI();
+  if(!tradeRunning){$('startTrading').disabled=false;return;}
+  if(profit<0&&tradeRunning){
+    tradeSay('LOSS · '+money(profit)+'. Immediately retrying with a newly randomized market and Even/Odd option; next stake '+money(sessionStake)+'.');
+    placeTouchNoTouchTrade('loss recovery',true);
+  }
+}
+$('startTrading').addEventListener('click',async()=>{
+  const btn=$('startTrading');
+  if(tradeRunning)return;
+  btn.disabled=true;btn.textContent='CONNECTING…';
+  try{
+    if(tradePending?.stage==='open'||tradePending?.stage==='buy')
+      throw Error('An earlier purchase is still being confirmed or monitored. Let it settle first; restarting now could duplicate or mismanage a trade.');
+    const marketReady=ws&&ws.readyState===WebSocket.OPEN;
+    const tradeReady=tradeAuthorized&&tradeWs&&tradeWs.readyState===WebSocket.OPEN;
+    if(!marketReady||!tradeReady){
+      const ok=await connect();
+      if(!ok)throw Error('Connection/authorization was not completed. Check your App ID, PAT permissions and account mode.');
+    }
+    if(!tradeAuthorized||!tradeWs||tradeWs.readyState!==WebSocket.OPEN)throw Error('Authenticated trading connection is not ready.');
+    if(!eligibleDigitMarkets.length)throw Error('No eligible markets support both Even and Odd. Reconnect and wait for the market scan to finish.');
+    if(!ws||ws.readyState!==WebSocket.OPEN)throw Error('Market feed is not connected.');
+    const base=Number($('baseStake').value),capInput=$('maxStake').value.trim(),cap=capInput===''?Infinity:Number(capInput);
+    if(!(base>0)||!(cap>=base))throw Error('Check base stake and maximum stake.');
+    sessionStake=base;recoveryStep=0;sessionPL=0;wins=0;losses=0;tradeCount=0;lastTradedCandleKey='';updateLiveWinRate();
+    tradeRunning=true;updateTradeUI();
+    $('entryCondition').textContent='Waiting for next scheduled entry';
+    tradeSay('Random Even/Odd trading started. Each entry selects a verified market and EVEN or ODD at random; every contract is 2 ticks.');
+    startTradeScheduler();updateEntryCountdown();
+  }catch(e){
+    tradeRunning=false;updateTradeUI();tradeSay(e.message);
+  }finally{
+    btn.disabled=false;btn.textContent='CONNECT & START TRADING';
+  }
+});
+
+$('stopTrading').addEventListener('click',()=>{
+  tradeRunning=false;stopTradeScheduler();
+  if(tradePending?.stage==='proposal'){
+    clearTradeResponseTimer();
+    tradePending=null;
+  }
+  updateTradeUI();updateEntryCountdown();
+  tradeSay(tradePending?.stage==='open'?'Bot stopped. Existing purchased contract will still be monitored; no recovery trade will be opened.':tradePending?'Bot stopped. The submitted purchase request is being allowed to resolve safely.':'Bot stopped.');
+});
+
+
+updateConnectionButtonColors();
+updateLiveWinRate();
+</script></body></html>
